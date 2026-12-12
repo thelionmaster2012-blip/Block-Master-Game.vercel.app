@@ -1,0 +1,70 @@
+/* Block Master – Zusatz: Top 10, Online-Liste, Freundesliste.
+   Verändert nichts am Spiel, liest nur die Spielerdaten und legt drei kleine Knöpfe darüber.
+   Firebase-URL hier eintragen, sonst gelten die Listen nur auf diesem Gerät. */
+(()=>{
+const DB=""; // z.B. "https://dein-projekt-default-rtdb.europe-west1.firebasedatabase.app"
+const U=DB?DB.replace(/\/?$/,"/"):"";
+const g=k=>{try{return localStorage.getItem(k)}catch(e){return null}},st=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const $=s=>document.querySelector(s);
+async function db(m,p,b){try{
+ if(U){const r=await fetch(U+"bmx/"+p+".json",{method:m,body:b?JSON.stringify(b):undefined});return await r.json()}
+ const L=JSON.parse(g("bmxdb")||"{}"),k=p.split("/");
+ if(m=="GET")return k[1]?L[k[1]]||null:L;
+ L[k[1]]={...(L[k[1]]||{}),...b};st("bmxdb",JSON.stringify(L));return L[k[1]]}catch(e){return undefined}}
+// Spielerdaten aus dem Spielstand des Spiels lesen (nur lesen)
+function find(o,d){if(!o||typeof o!="object"||d>3)return null;const r={};
+ for(const k in o){const v=o[k];
+  if(typeof v=="string"&&/^(name|playername|username|nick|nickname)$/i.test(k))r.name=v;
+  else if(typeof v=="number"&&/^(trophies|trophaeen|trophäen|tr|trophy|cups)$/i.test(k))r.tr=v;
+  else if(typeof v=="number"&&/^elo$/i.test(k))r.elo=v;
+  else if(/^(id|playerid|pid|userid|spielerid)$/i.test(k)&&/^\d{3}$/.test(String(v)))r.id=String(v);
+  else if(typeof v=="string"&&/^(title|titel|activetitle)$/i.test(k))r.ti=v}
+ if(r.name&&r.tr!==undefined)return r;
+ for(const k in o){const x=find(o[k],d+1);if(x)return x}return null}
+function read(){for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k.startsWith("bmx"))continue;try{const x=find(JSON.parse(localStorage.getItem(k)),0);if(x)return x}catch(e){}}return null}
+const own=()=>JSON.parse(g("bmx")||"{}");
+function cur(){const d=read()||{},o=own();return{name:d.name||o.name,id:d.id||o.id,tr:d.tr||0,elo:d.elo||0,ti:d.ti||""}}
+async function newId(){for(let i=0;i<80;i++){const id=String(100+Math.random()*900|0);if(await db("GET","players/"+id)===null)return id}return null}
+async function ensure(){let p=cur();if(p.name&&p.id)return p;
+ const o=own();if(!p.name){const n=(prompt("Wie heißt du im Spiel?")||"").trim().slice(0,16);if(n.length<3)return null;o.name=n}
+ if(!p.id){const id=await newId();if(!id)return null;o.id=id}
+ st("bmx",JSON.stringify(o));return cur()}
+async function sync(){const p=cur();if(p.name&&p.id)await db("PATCH","players/"+p.id,{name:p.name,tr:p.tr,elo:p.elo,ti:p.ti,seen:Date.now()})}
+// Oberfläche
+const css=document.createElement("style");css.textContent=`
+#bmx{position:fixed;right:8px;top:38%;z-index:50;display:flex;flex-direction:column;gap:8px}
+#bmx button{width:46px;height:46px;border-radius:12px;border:2px solid #3a4390;background:#232a55cc;color:#fff;font-size:20px}
+#bmxm{position:fixed;inset:0;z-index:60;display:none;align-items:center;justify-content:center;background:#000a;font:600 15px system-ui,sans-serif;color:#fff}
+#bmxm .p{background:#161a35;border:2px solid #3a4390;border-radius:16px;padding:16px;width:min(92vw,420px);max-height:82vh;overflow:auto;position:relative}
+#bmxm h2{margin:0 0 8px}#bmxm .r{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #2b3270}
+#bmxm .r>span,#bmxm .r>button{margin-left:auto}#bmxm button{background:#232a55;border:2px solid #3a4390;color:#fff;border-radius:10px;padding:8px 12px;font:inherit}
+#bmxm input{background:#0b0e1f;border:2px solid #3a4390;color:#fff;border-radius:10px;padding:9px;font:inherit;width:100%;margin:4px 0}
+#bmxm .d{width:10px;height:10px;border-radius:50%;background:#555;flex:none}#bmxm .d.o{background:#3ddc84}`;
+document.head.appendChild(css);
+const bar=document.createElement("div");bar.id="bmx";
+bar.innerHTML=`<button title="Top 10" data-a="top">🏅</button><button title="Online" data-a="onl">🟢</button><button title="Freunde" data-a="fr">👥</button>`;
+const ov=document.createElement("div");ov.id="bmxm";
+document.body.append(bar,ov);
+const M=h=>{ov.innerHTML=`<div class="p"><button style="position:absolute;right:10px;top:10px;padding:4px 10px" data-a="x">✕</button>${h}</div>`;ov.style.display="flex"};
+const row=(p,i,x)=>`<div class="r">${i!=null?`<b>${["🥇","🥈","🥉"][i]||i+1+"."}</b>`:`<div class="d ${Date.now()-p.seen<45000?"o":""}"></div>`}<div>${esc(p.name)}${p.ti?`<br><small style="opacity:.7">${esc(p.ti)}</small>`:""}</div><span>🏆 ${p.tr||0}</span>${x||""}</div>`;
+const all=async()=>Object.entries(await db("GET","players")||{}).map(([id,p])=>({id,...p}));
+const note=()=>U?"":"<p><small>Ohne Firebase-URL sind die Listen nur auf diesem Gerät sichtbar.</small></p>";
+async function top(){M("<h2>🏅 Top 10</h2>Lade…");const P=(await all()).sort((a,b)=>(b.tr||0)-(a.tr||0)).slice(0,10);
+ M("<h2>🏅 Top 10</h2>"+(P.length?P.map((p,i)=>row(p,i)).join(""):"Noch keine Spieler.")+note())}
+async function onl(){M("<h2>🟢 Online</h2>Lade…");const me=await ensure(),P=(await all()).filter(p=>Date.now()-p.seen<45000).sort((a,b)=>(b.tr||0)-(a.tr||0)),f=own().fr||[];
+ M(`<h2>🟢 Online (${P.length})</h2>`+P.map(p=>row(p,null,me&&p.id==me.id||f.includes(p.id)?"":`<button data-a="add" data-id="${p.id}">+</button>`)).join("")+note())}
+async function fr(msg){M("<h2>👥 Freunde</h2>Lade…");const me=await ensure();if(!me)return M("<h2>👥 Freunde</h2>Name oder ID fehlt.");
+ const P={};(await all()).forEach(p=>P[p.id]=p);const f=own().fr||[];
+ M(`<h2>👥 Freunde</h2><div>Deine ID: <b>${esc(me.id)}</b></div><input id="bmxi" maxlength="3" inputmode="numeric" placeholder="ID des Freundes (3 Ziffern)"><button data-a="add2" style="width:100%">Hinzufügen</button>${msg?`<p>${msg}</p>`:""}`+
+  (f.length?f.map(id=>P[id]?row(P[id],null,`<button data-a="rm" data-id="${id}">✕</button>`):`<div class="r">${esc(id)} (nicht gefunden)<button data-a="rm" data-id="${id}">✕</button></div>`).join(""):"<p>Noch keine Freunde.</p>")+note())}
+async function add(id){id=String(id).trim();const me=await ensure(),o=own();o.fr=o.fr||[];let m;
+ if(!/^\d{3}$/.test(id))m="Die ID hat 3 Ziffern.";else if(me&&id==me.id)m="Das bist du selbst.";else if(o.fr.includes(id))m="Schon in deiner Liste.";
+ else{const p=await db("GET","players/"+id);if(!p)m="Spieler nicht gefunden.";else{o.fr.push(id);st("bmx",JSON.stringify(o));m="✅ "+esc(p.name)+" hinzugefügt."}}
+ fr(m)}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-a]");if(!b||!(bar.contains(b)||ov.contains(b)))return;const a=b.dataset.a;
+ if(a=="x")ov.style.display="none";else if(a=="top")top();else if(a=="onl")onl();else if(a=="fr")fr();
+ else if(a=="add")add(b.dataset.id);else if(a=="add2")add($("#bmxi").value);
+ else if(a=="rm"){const o=own();o.fr=(o.fr||[]).filter(x=>x!=b.dataset.id);st("bmx",JSON.stringify(o));fr()}});
+setInterval(sync,20000);setTimeout(()=>{if(cur().name&&cur().id)sync()},3000);
+})();
